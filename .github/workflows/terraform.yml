@@ -100,7 +100,7 @@ jobs:
 
       - name: Save EC2 IP
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.MY_TOKEN }}
           EC2_IP: ${{ steps.ec2.outputs.EC2_HOST }}
         run: |
           gh variable set EC2_HOST \
