@@ -76,7 +76,7 @@ resource "aws_security_group" "node3_sg" {
     to_port   = 22
     protocol  = "tcp"
 
-    cidr_blocks = [0.0.0.0/0]
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   # Node.js Application
