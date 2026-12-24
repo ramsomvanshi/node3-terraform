@@ -23,15 +23,3 @@ variable "key_name" {
   type = string
 }
 
-variable "ssh_allowed_cidr" {
-
-  description = "Allowed SSH IP Address"
-
-  type = string
-
-  validation {
-    condition = can(cidrnetmask(var.ssh_allowed_cidr))
-
-    error_message = "Enter valid CIDR, such as YOUR_PUBLIC_IP/32."
-  }
-}
