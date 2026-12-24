@@ -1,0 +1,110 @@
+name: Terraform AWS Infrastructure
+
+on:
+  push:
+    branches:
+      - main
+
+    paths:
+      - 'terraform/**'
+      - '.github/workflows/terraform.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: terraform-production
+  cancel-in-progress: false
+
+jobs:
+
+  terraform:
+
+    name: Create AWS EC2 Infrastructure
+
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: terraform
+
+    steps:
+
+      # 1. Checkout Repository
+
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # 2. Setup Terraform
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      # 3. Configure AWS Credentials
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-southeast-2
+
+      # 4. Terraform Init
+
+      - name: Terraform Init
+        run: terraform init
+
+      # 5. Terraform Format
+
+      - name: Terraform Format
+        run: terraform fmt -check
+
+      # 6. Terraform Validate
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      # 7. Terraform Plan
+
+      - name: Terraform Plan
+        env:
+          TF_VAR_key_name: ${{ secrets.EC2_KEY_NAME }}
+          
+        run: terraform plan
+
+      # 8. Terraform Apply
+
+      - name: Terraform Apply
+        env:
+          TF_VAR_key_name: ${{ secrets.EC2_KEY_NAME }}
+          
+        run: terraform apply -auto-approve
+
+      # 9. Get EC2 Public IP
+
+      - name: Get EC2 Public IP
+        id: ec2
+        run: |
+          EC2_IP=$(terraform output -raw public_ip)
+
+          echo "EC2_HOST=$EC2_IP" >> $GITHUB_OUTPUT
+
+          echo "EC2 Public IP: $EC2_IP"
+
+      # 10. Save Public IP in GitHub Variable
+
+      - name: Save EC2 IP
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EC2_IP: ${{ steps.ec2.outputs.EC2_HOST }}
+        run: |
+          gh variable set EC2_HOST \
+            --body "$EC2_IP" \
+            --repo "$GITHUB_REPOSITORY"
+
+          echo "EC2 IP saved successfully."
