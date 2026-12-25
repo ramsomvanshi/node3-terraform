@@ -24,47 +24,53 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout Code
       - name: Checkout Code
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
+      # 2. Check SSH Configuration
       - name: Check SSH Configuration
         env:
-          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
-          EC2_HOST: ${{ vars.EC2_HOST }}
+          SSH_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
           if [ -z "$SSH_KEY" ]; then
-            echo "ERROR: EC2_SSH_KEY secret is missing or empty"
+            echo "ERROR: EC2_SSH_PRIVATE_KEY is missing"
             exit 1
           fi
 
           if [ -z "$EC2_HOST" ]; then
-            echo "ERROR: EC2_HOST variable is missing or empty"
+            echo "ERROR: EC2_HOST is missing"
             exit 1
           fi
 
           echo "SSH key is configured"
           echo "EC2 host is configured"
 
+      # 3. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
+      # 4. Install Dependencies
       - name: Install Dependencies
         run: npm ci
 
+      # 5. Validate Application
       - name: Validate Application
         run: node --check index.js
 
+      # 6. Wait for EC2 SSH
       - name: Wait for EC2 Initialization
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ vars.EC2_HOST }}
+          host: ${{ secrets.EC2_HOST }}
           username: ec2-user
-          key: ${{ secrets.EC2_SSH_KEY }}
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
           port: 22
           command_timeout: 5m
           script: |
@@ -73,23 +79,25 @@ jobs:
             hostname
             whoami
 
-      - name: Copy Application Files
+      # 7. Copy Application Files
+      - name: Copy Files to EC2
         uses: appleboy/scp-action@v1
         with:
-          host: ${{ vars.EC2_HOST }}
+          host: ${{ secrets.EC2_HOST }}
           username: ec2-user
-          key: ${{ secrets.EC2_SSH_KEY }}
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
           port: 22
           source: "index.js,package.json,package-lock.json,data.json"
           target: "/home/ec2-user/nodejs-app"
           timeout: 60s
 
+      # 8. Install Node.js and PM2
       - name: Setup Node.js and PM2 on EC2
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ vars.EC2_HOST }}
+          host: ${{ secrets.EC2_HOST }}
           username: ec2-user
-          key: ${{ secrets.EC2_SSH_KEY }}
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
           port: 22
           command_timeout: 10m
           script: |
@@ -109,12 +117,13 @@ jobs:
             npm -v
             pm2 -v
 
+      # 9. Deploy Application
       - name: Deploy and Restart Application
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ vars.EC2_HOST }}
+          host: ${{ secrets.EC2_HOST }}
           username: ec2-user
-          key: ${{ secrets.EC2_SSH_KEY }}
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
           port: 22
           command_timeout: 10m
           script: |
@@ -135,6 +144,9 @@ jobs:
 
             pm2 save
 
+            echo "================================"
             echo "DEPLOYMENT SUCCESSFUL"
+            echo "================================"
+
             pm2 status
 ```
