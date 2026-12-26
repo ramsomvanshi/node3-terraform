@@ -1,12 +1,14 @@
-```yaml
 name: Node.js EC2 CI/CD Deployment
 
 on:
+
   workflow_run:
     workflows:
       - Terraform AWS Infrastructure
+
     types:
       - completed
+
     branches:
       - main
 
@@ -18,128 +20,145 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+
   deploy:
+
     name: Build and Deploy Node.js Application
+
     if: github.event.workflow_run.conclusion == 'success'
+
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout Code
+
+      # 1. Checkout Repository
+
       - name: Checkout Code
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      # 2. Check SSH Configuration
-      - name: Check SSH Configuration
-        env:
-          SSH_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-        run: |
-          if [ -z "$SSH_KEY" ]; then
-            echo "ERROR: EC2_SSH_PRIVATE_KEY is missing"
-            exit 1
-          fi
+      # 2. Setup Node.js
 
-          if [ -z "$EC2_HOST" ]; then
-            echo "ERROR: EC2_HOST is missing"
-            exit 1
-          fi
-
-          echo "SSH key is configured"
-          echo "EC2 host is configured"
-
-      # 3. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
-      # 4. Install Dependencies
+      # 3. Install Dependencies
+
       - name: Install Dependencies
         run: npm ci
 
-      # 5. Validate Application
+      # 4. Validate Application
+
       - name: Validate Application
         run: node --check index.js
 
-      # 6. Wait for EC2 SSH
+      # 5. Wait for EC2 SSH
+
       - name: Wait for EC2 Initialization
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ secrets.EC2_HOST }}
+          host: ${{ vars.EC2_HOST }}
           username: ec2-user
-          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          key: ${{ secrets.EC2_SSH_KEY }}
           port: 22
           command_timeout: 5m
           script: |
             set -e
-            echo "EC2 SSH connection successful"
-            hostname
-            whoami
+            echo "EC2 is ready for deployment."
 
-      # 7. Copy Application Files
+      # 6. Copy Application Files
+
       - name: Copy Files to EC2
         uses: appleboy/scp-action@v1
         with:
-          host: ${{ secrets.EC2_HOST }}
+          host: ${{ vars.EC2_HOST }}
           username: ec2-user
-          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          key: ${{ secrets.EC2_SSH_KEY }}
           port: 22
-          source: "index.js,package.json,package-lock.json,data.json"
-          target: "/home/ec2-user/nodejs-app"
-          timeout: 60s
 
-      # 8. Install Node.js and PM2
+          source: "index.js,package.json,package-lock.json,data.json"
+
+          target: "/home/ec2-user/nodejs-app"
+
+          timeout: 60s
+          command_timeout: 10m
+
+      # 7. Install Node.js and PM2
+
       - name: Setup Node.js and PM2 on EC2
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ secrets.EC2_HOST }}
+          host: ${{ vars.EC2_HOST }}
           username: ec2-user
-          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          key: ${{ secrets.EC2_SSH_KEY }}
           port: 22
           command_timeout: 10m
+
           script: |
             set -e
 
             export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 
+            # Install Node.js 22
+
             if ! command -v node >/dev/null 2>&1; then
+
               sudo dnf install -y nodejs22 nodejs22-npm
+
             fi
+
+            # Install PM2
 
             if ! command -v pm2 >/dev/null 2>&1; then
+
               sudo npm install -g pm2
+
             fi
 
+            echo "Node Version:"
             node -v
-            npm -v
-            pm2 -v
 
-      # 9. Deploy Application
+            echo "NPM Version:"
+            npm -v
+
+      # 8. Deploy Application
+
       - name: Deploy and Restart Application
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ secrets.EC2_HOST }}
+          host: ${{ vars.EC2_HOST }}
           username: ec2-user
-          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          key: ${{ secrets.EC2_SSH_KEY }}
           port: 22
           command_timeout: 10m
+
           script: |
             set -e
 
             export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
+
             export PORT=3000
 
             cd /home/ec2-user/nodejs-app
 
+            echo "Installing dependencies..."
+
             npm ci --omit=dev
 
-            if pm2 describe nodejs-app >/dev/null 2>&1; then
+            echo "Starting Node.js application..."
+
+            if pm2 describe nodejs-app > /dev/null 2>&1; then
+
               pm2 restart nodejs-app --update-env
+
             else
+
               pm2 start index.js --name nodejs-app
+
             fi
 
             pm2 save
@@ -149,4 +168,3 @@ jobs:
             echo "================================"
 
             pm2 status
-```
